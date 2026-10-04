@@ -24,6 +24,7 @@ Variáveis úteis:
 
 ```bash
 PORT=4788
+TDDR_VIDEO_HOST=127.0.0.1
 TDDR_VIDEO_API_KEY=uma-chave-interna
 TDDR_VIDEO_PUBLIC_BASE_URL=http://127.0.0.1:4788
 ```
@@ -34,9 +35,14 @@ Em produção, configure:
 
 ```bash
 PORT=4788
+TDDR_VIDEO_HOST=0.0.0.0
 TDDR_VIDEO_API_KEY=uma-chave-longa-e-secreta
 TDDR_VIDEO_PUBLIC_BASE_URL=https://worker.seudominio.com
 ```
+
+Ao escutar fora de `localhost`, o worker exige uma chave interna diferente dos valores de exemplo. Em produção, configure `TDDR_VIDEO_ALLOWED_MEDIA_HOSTS` com os hosts de mídia autorizados, separados por vírgula, por exemplo `toquededespertar.com.br,*.toquededespertar.com.br`. O download valida DNS e cada redirecionamento, bloqueia endereços privados/reservados e fixa o IP validado. Chromium e FFmpeg recebem somente os bytes baixados, servidos localmente. SVG e playlists remotas não são aceitos; use imagens raster e arquivos de áudio.
+
+Por padrão, apenas um job é renderizado por vez. Ajuste `TDDR_VIDEO_MAX_CONCURRENT_RENDERS` somente se o servidor tiver CPU e memória suficientes.
 
 No WordPress, use os mesmos valores em:
 
@@ -76,7 +82,7 @@ Cria um job assíncrono. Quando `TDDR_VIDEO_API_KEY` estiver configurada, envie 
 
 `POST /social-art`
 
-Cria um job assíncrono para gerar arte social quadrada e vertical. A arte quadrada sai como PNG e a vertical como JPG para uso como capa de Reels.
+Cria um job assíncrono para gerar arte social quadrada e vertical. As duas artes saem como JPG; a vertical pode ser usada como capa de Reels.
 
 ```json
 {
@@ -97,13 +103,25 @@ Consulta status e progresso de vídeo ou arte social. Para vídeo, retorna `outp
 
 Os arquivos finais ficam em `public/media/` e os metadados dos jobs em `data/jobs/`.
 
+A mídia do worker é temporária (TTL padrão: 48 horas). O plugin copia o MP4 e sua capa para a biblioteca do WordPress antes de disponibilizá-los para revisão/publicação, com retentativas por WP-Cron mesmo sem o admin aberto. Mantenha o cron do WordPress ativo. Falhas no download permitem nova tentativa; a mesma renderização não deve gerar anexos duplicados. `tiktokHookOverlay`, quando enviado, aparece nos primeiros três segundos.
+
+As URLs definitivas dos vídeos passam a pertencer ao WordPress (ou ao CDN da biblioteca). Para TikTok `PULL_FROM_URL`, o prefixo configurado no plugin precisa corresponder a essa origem e estar verificado no app TikTok. Não reutilize um prefixo que autorize somente o domínio do worker.
+
 ## Deploy com Dockge e Cloudflare Tunnel
 
 Use `compose.dockge.yml` como base para criar um stack no Dockge. Antes de subir:
+
+- Copie o checkout completo para o diretório do stack: o build usa `context: .`, incluindo `public/fonts/`. Não basta copiar apenas o Compose.
 
 - Troque `TDDR_VIDEO_API_KEY` por uma chave forte e copie o mesmo valor para o admin do WordPress.
 - Mantenha `TDDR_VIDEO_PUBLIC_BASE_URL=https://worker.vazin.com.br` se esse for o hostname público do worker.
 - Depois que o container estiver ativo, crie no Cloudflare Tunnel uma rota HTTP para `worker.vazin.com.br` apontando para `http://192.168.0.83:4788`.
 - Deixe o campo `Path` vazio na rota do Tunnel, para publicar todos os endpoints do worker.
 
-O stack usa volumes locais `./data` e `./public` para preservar jobs e arquivos gerados entre reinícios.
+O stack usa volumes locais `./data` e `./public/media` para preservar jobs e arquivos gerados entre reinícios sem ocultar as fontes incluídas na imagem.
+
+## 1.0.1
+
+- Mantém a fila ocupada até o encerramento real do render e protege estados terminais.
+- Valida downloads remotos, preserva o gancho do TikTok e alinha animações à duração das cenas.
+- Atualiza dependências e usa o checkout local no build do Compose.

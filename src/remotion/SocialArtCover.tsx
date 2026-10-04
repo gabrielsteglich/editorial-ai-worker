@@ -1,20 +1,36 @@
 import React from 'react';
-import {AbsoluteFill, Img} from 'remotion';
-import type {SocialArtInput} from '../types.js';
+import {AbsoluteFill, Img, staticFile} from 'remotion';
+import type {SocialArtElement, SocialArtInput} from '../types.js';
 
-const clampText = (value: string | undefined, fallback: string, maxLength: number) => {
-  const normalized = String(value || '').replace(/\s+/g, ' ').trim();
-  const text = normalized || fallback;
-  if (text.length <= maxLength) {
-    return text;
-  }
-
-  const sliced = text.slice(0, Math.max(1, maxLength - 1)).trim();
-  const wordSafe = sliced.replace(/\s+\S*$/, '').trim();
-  return `${wordSafe || sliced}…`;
+type SocialArtPalette = {
+  base: string;
+  glow: string;
+  accent: string;
 };
 
-const narrativePalettes = [
+const headingFontFamily = '"TDDR Noto Serif Display", "Noto Serif Display", Georgia, serif';
+const bodyFontFamily = '"TDDR Noto Sans", "Noto Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
+const fontFaces = `
+@font-face { font-family: "TDDR Noto Serif Display"; src: url("${staticFile('fonts/NotoSerifDisplay-SemiBold.ttf')}") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "TDDR Noto Serif Display"; src: url("${staticFile('fonts/NotoSerifDisplay-Bold.ttf')}") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "TDDR Noto Sans"; src: url("${staticFile('fonts/NotoSans-Medium.ttf')}") format("truetype"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "TDDR Noto Sans"; src: url("${staticFile('fonts/NotoSans-SemiBold.ttf')}") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "TDDR Noto Sans"; src: url("${staticFile('fonts/NotoSans-Bold.ttf')}") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "TDDR Noto Sans"; src: url("${staticFile('fonts/NotoSans-ExtraBold.ttf')}") format("truetype"); font-weight: 800; font-style: normal; font-display: swap; }
+`;
+
+const normalizeText = (value: string | undefined, fallback: string) => {
+  const normalized = String(value || '').replace(/\s+/g, ' ').trim();
+  return normalized || fallback;
+};
+
+const scaledFontSize = (text: string, base: number, min: number, comfortableLength: number, pressure = 0.52) => {
+  const overflow = Math.max(0, text.length - comfortableLength);
+  return Math.max(min, Math.round(base - overflow * pressure));
+};
+
+const narrativePalettes: SocialArtPalette[] = [
   {
     base: 'linear-gradient(150deg, #151515 0%, #19352c 47%, #5c3159 100%)',
     glow: 'radial-gradient(circle at 18% 18%, rgba(245,213,111,0.48) 0, transparent 23%), radial-gradient(circle at 76% 30%, rgba(151,216,184,0.24) 0, transparent 24%)',
@@ -47,6 +63,57 @@ const narrativePalettes = [
   },
 ];
 
+const elementPalettes: Record<SocialArtElement, SocialArtPalette[]> = {
+  fire: [
+    {
+      base: 'linear-gradient(150deg, #1b0c0a 0%, #6e2417 48%, #d79a3a 100%)',
+      glow: 'radial-gradient(circle at 20% 18%, rgba(255,196,92,0.48) 0, transparent 24%), radial-gradient(circle at 78% 34%, rgba(220,75,46,0.28) 0, transparent 28%)',
+      accent: '#f5b85f',
+    },
+    {
+      base: 'linear-gradient(155deg, #180b11 0%, #7b2d23 46%, #b77a2e 100%)',
+      glow: 'radial-gradient(circle at 76% 22%, rgba(255,225,142,0.40) 0, transparent 22%), radial-gradient(circle at 18% 76%, rgba(232,92,51,0.28) 0, transparent 26%)',
+      accent: '#e9a24c',
+    },
+  ],
+  earth: [
+    {
+      base: 'linear-gradient(155deg, #0d130d 0%, #2f452a 48%, #8a6b3a 100%)',
+      glow: 'radial-gradient(circle at 18% 20%, rgba(190,157,91,0.42) 0, transparent 24%), radial-gradient(circle at 78% 78%, rgba(118,151,93,0.30) 0, transparent 28%)',
+      accent: '#c2a15d',
+    },
+    {
+      base: 'linear-gradient(150deg, #11100c 0%, #43512e 46%, #705138 100%)',
+      glow: 'radial-gradient(circle at 80% 18%, rgba(207,177,111,0.36) 0, transparent 22%), radial-gradient(circle at 22% 76%, rgba(118,151,93,0.28) 0, transparent 28%)',
+      accent: '#b48b52',
+    },
+  ],
+  air: [
+    {
+      base: 'linear-gradient(150deg, #111827 0%, #455b82 48%, #b8a5d9 100%)',
+      glow: 'radial-gradient(circle at 18% 22%, rgba(210,225,255,0.36) 0, transparent 25%), radial-gradient(circle at 78% 30%, rgba(185,164,225,0.34) 0, transparent 28%)',
+      accent: '#c7d9ff',
+    },
+    {
+      base: 'linear-gradient(160deg, #101523 0%, #506783 46%, #8f87b8 100%)',
+      glow: 'radial-gradient(circle at 72% 18%, rgba(235,240,255,0.34) 0, transparent 22%), radial-gradient(circle at 20% 80%, rgba(167,196,232,0.28) 0, transparent 26%)',
+      accent: '#b7c9f0',
+    },
+  ],
+  water: [
+    {
+      base: 'linear-gradient(155deg, #07131f 0%, #113f54 48%, #4b2f74 100%)',
+      glow: 'radial-gradient(circle at 20% 20%, rgba(95,199,187,0.34) 0, transparent 24%), radial-gradient(circle at 78% 74%, rgba(149,104,214,0.32) 0, transparent 28%)',
+      accent: '#77d6c8',
+    },
+    {
+      base: 'linear-gradient(150deg, #090f22 0%, #16415c 45%, #0e6a64 100%)',
+      glow: 'radial-gradient(circle at 76% 22%, rgba(122,221,211,0.32) 0, transparent 22%), radial-gradient(circle at 22% 78%, rgba(156,118,226,0.28) 0, transparent 28%)',
+      accent: '#89e0d4',
+    },
+  ],
+};
+
 export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'vertical' | 'portrait'}> = (input) => {
   const format = input.format || 'vertical';
   const isSquare = 'square' === format;
@@ -54,11 +121,19 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
   const isNarrative = isPortrait && 'narrative' === input.layout;
   const slideIndex = Math.max(0, Number(input.slideIndex || 0));
   const slideCount = Math.max(1, Number(input.slideCount || 1));
-  const palette = narrativePalettes[slideIndex % narrativePalettes.length];
-  const title = clampText(input.title, 'Céu do momento', isNarrative ? 76 : 92);
-  const subtitle = clampText(input.subtitle, '', isNarrative ? 220 : 120);
-  const badge = clampText(input.badge, 'Astrologia', 38);
-  const brand = clampText(input.brand, 'Toque de Despertar', 60);
+  const element = input.element && elementPalettes[input.element] ? input.element : undefined;
+  const palettes = element ? elementPalettes[element] : narrativePalettes;
+  const palette = palettes[slideIndex % palettes.length];
+  const fullTitle = normalizeText(input.title, 'Céu do momento');
+  const fullSubtitle = normalizeText(input.subtitle, '');
+  const fullBadge = normalizeText(input.badge, 'Astrologia');
+  const fullBrand = normalizeText(input.brand, 'Toque de Despertar');
+  const titleFontSize = isNarrative
+    ? scaledFontSize(fullTitle, 82, 54, 66, 0.58)
+    : scaledFontSize(fullTitle, isSquare ? 72 : isPortrait ? 82 : 92, isSquare ? 48 : 56, isSquare ? 74 : 82, 0.56);
+  const subtitleFontSize = isNarrative
+    ? scaledFontSize(fullSubtitle, 46, 29, 150, 0.16)
+    : scaledFontSize(fullSubtitle, isSquare ? 42 : isPortrait ? 46 : 52, isSquare ? 28 : 31, isSquare ? 112 : 126, 0.18);
 
   if (isNarrative) {
     return (
@@ -67,9 +142,10 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
           background: '#11130f',
           color: '#fffaf0',
           overflow: 'hidden',
-          fontFamily: 'Arial, Helvetica, sans-serif',
+          fontFamily: bodyFontFamily,
         }}
       >
+        <style>{fontFaces}</style>
         <AbsoluteFill>
           <Img
             src={input.baseImageUrl}
@@ -138,12 +214,12 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
             alignItems: 'center',
             color: '#fffaf0',
             fontWeight: 800,
-            letterSpacing: 0.8,
+            letterSpacing: 0,
             textTransform: 'uppercase',
             fontSize: 26,
           }}
         >
-          <span>{brand}</span>
+          <span>{fullBrand}</span>
           <span>{String(slideIndex + 1).padStart(2, '0')}/{String(slideCount).padStart(2, '0')}</span>
         </div>
         <div
@@ -165,11 +241,11 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
               color: '#fffaf0',
               fontSize: 24,
               fontWeight: 800,
-              letterSpacing: 1.2,
+              letterSpacing: 0,
               textTransform: 'uppercase',
             }}
           >
-            {badge}
+            {fullBadge}
           </div>
           <div
             style={{
@@ -183,29 +259,30 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
           <div
             style={{
               color: '#fffaf0',
-              fontSize: 82,
+              fontFamily: headingFontFamily,
+              fontSize: titleFontSize,
               lineHeight: 1.02,
-              fontWeight: 900,
-              letterSpacing: -2.4,
+              fontWeight: 700,
+              letterSpacing: 0,
               textShadow: '0 10px 34px rgba(0,0,0,0.48)',
               textWrap: 'balance',
             }}
           >
-            {title}
+            {fullTitle}
           </div>
-          {subtitle ? (
+          {fullSubtitle ? (
             <div
               style={{
                 marginTop: 42,
                 color: '#f3eee2',
-                fontSize: 46,
+                fontSize: subtitleFontSize,
                 lineHeight: 1.18,
-                fontWeight: 650,
-                letterSpacing: -0.4,
+                fontWeight: 600,
+                letterSpacing: 0,
                 textShadow: '0 8px 28px rgba(0,0,0,0.48)',
               }}
             >
-              {subtitle}
+              {fullSubtitle}
             </div>
           ) : null}
         </div>
@@ -219,9 +296,10 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
         background: '#11130f',
         color: '#fffaf0',
         overflow: 'hidden',
-        fontFamily: 'Arial, Helvetica, sans-serif',
+        fontFamily: bodyFontFamily,
       }}
     >
+      <style>{fontFaces}</style>
       <AbsoluteFill>
         <Img
           src={input.baseImageUrl}
@@ -244,8 +322,16 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
 
       <AbsoluteFill
         style={{
+          background: palette.base,
+          mixBlendMode: 'multiply',
+          opacity: 0.28,
+        }}
+      />
+
+      <AbsoluteFill
+        style={{
           background:
-            'radial-gradient(circle at 18% 16%, rgba(245,213,111,0.34) 0, transparent 26%), radial-gradient(circle at 88% 86%, rgba(126,178,147,0.22) 0, transparent 30%)',
+            palette.glow,
           mixBlendMode: 'screen',
           opacity: 0.72,
         }}
@@ -271,24 +357,24 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
             color: '#fffaf0',
             fontSize: isSquare ? 25 : isPortrait ? 27 : 29,
             fontWeight: 700,
-            letterSpacing: 1.2,
+            letterSpacing: 0,
             textTransform: 'uppercase',
             background: 'rgba(15,18,14,0.34)',
           }}
         >
-          {badge}
+          {fullBadge}
         </div>
         <div
           style={{
             color: '#fffaf0',
             fontSize: isSquare ? 24 : isPortrait ? 26 : 28,
             fontWeight: 800,
-            letterSpacing: -0.3,
+            letterSpacing: 0,
             textShadow: '0 4px 18px rgba(0,0,0,0.45)',
             textAlign: 'right',
           }}
         >
-          {brand}
+          {fullBrand}
         </div>
       </div>
 
@@ -304,39 +390,40 @@ export const SocialArtCover: React.FC<SocialArtInput & {format?: 'square' | 'ver
           style={{
             width: isSquare ? 118 : isPortrait ? 124 : 132,
             height: isSquare ? 12 : isPortrait ? 13 : 14,
-            background: '#f5d56f',
+            background: palette.accent,
             marginBottom: isSquare ? 34 : isPortrait ? 38 : 42,
           }}
         />
         <div
           style={{
             color: '#fffaf0',
-            fontSize: isSquare ? 72 : isPortrait ? 82 : 92,
+            fontFamily: headingFontFamily,
+            fontSize: titleFontSize,
             lineHeight: 0.98,
-            fontWeight: 900,
-            letterSpacing: -2.6,
+            fontWeight: 700,
+            letterSpacing: 0,
             textShadow: '0 10px 34px rgba(0,0,0,0.58)',
             maxWidth: isSquare ? 900 : 880,
             textWrap: 'balance',
           }}
         >
-          {title}
+          {fullTitle}
         </div>
-        {subtitle ? (
+        {fullSubtitle ? (
           <div
             style={{
-            marginTop: isSquare ? 26 : isPortrait ? 30 : 34,
+              marginTop: isSquare ? 26 : isPortrait ? 30 : 34,
               color: '#f3eee2',
-              fontSize: isSquare ? 42 : isPortrait ? 46 : 52,
+              fontSize: subtitleFontSize,
               lineHeight: 1.08,
-              fontWeight: 700,
-              letterSpacing: -0.8,
+              fontWeight: 600,
+              letterSpacing: 0,
               textShadow: '0 8px 28px rgba(0,0,0,0.58)',
               maxWidth: isSquare ? 820 : 840,
               textWrap: 'balance',
             }}
           >
-            {subtitle}
+            {fullSubtitle}
           </div>
         ) : null}
       </div>

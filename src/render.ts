@@ -1,9 +1,11 @@
 import path from 'node:path';
 import {bundle} from '@remotion/bundler';
 import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
+import type {CancelSignal} from '@remotion/renderer';
 import {mediaDir, remotionEntry} from './paths.js';
 import {ensureStorage, readJob, updateJob} from './storage.js';
-import type {RenderInput, SocialArtFormat, SocialArtInput, SocialArtResult, SocialArtSlide, VideoSceneSource, VideoTemplate} from './types.js';
+import {prepareMediaUrls} from './remote-media.js';
+import type {RenderInput, SocialArtElement, SocialArtFormat, SocialArtInput, SocialArtResult, SocialArtSlide, VideoSceneSource, VideoTemplate} from './types.js';
 
 const compositionId = 'AstroSocialVideo';
 const socialArtCompositionIds: Record<SocialArtFormat, string> = {
@@ -11,6 +13,10 @@ const socialArtCompositionIds: Record<SocialArtFormat, string> = {
   vertical: 'SocialArtVertical',
   portrait: 'SocialArtPortrait',
 };
+const configuredCarouselConcurrency = Number(process.env.TDDR_SOCIAL_ART_CAROUSEL_CONCURRENCY || 2);
+const carouselRenderConcurrency = Number.isFinite(configuredCarouselConcurrency)
+  ? Math.max(1, Math.min(4, Math.floor(configuredCarouselConcurrency)))
+  : 2;
 
 const webpackOverride = (config: any) => ({
   ...config,
@@ -22,6 +28,54 @@ const webpackOverride = (config: any) => ({
     },
   },
 });
+
+let serveUrlPromise: Promise<string> | undefined;
+
+const getServeUrl = async () => {
+  if (!serveUrlPromise) {
+    serveUrlPromise = bundle({
+      entryPoint: remotionEntry,
+      webpackOverride,
+    }).catch((error: unknown) => {
+      serveUrlPromise = undefined;
+      throw error;
+    });
+  }
+
+  return serveUrlPromise;
+};
+
+const mapWithConcurrency = async <T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<R>
+) => {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  let stopped = false;
+  const workerCount = Math.min(limit, items.length);
+
+  const settled = await Promise.allSettled(Array.from({length: workerCount}, async () => {
+    while (!stopped) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) {
+        break;
+      }
+
+      try {
+        results[index] = await mapper(items[index], index);
+      } catch (error) {
+        stopped = true;
+        throw error;
+      }
+    }
+  }));
+  const failure = settled.find((result) => result.status === 'rejected');
+  if (failure?.status === 'rejected') throw failure.reason;
+
+  return results;
+};
 
 const normalizeInput = (input: RenderInput): RenderInput => {
   const maxScenes = Math.max(3, Math.min(8, Number(input.maxScenes || 5)));
@@ -40,6 +94,7 @@ const normalizeInput = (input: RenderInput): RenderInput => {
   return {
     title: input.title || 'Céu do momento',
     caption: input.caption || '',
+    tiktokHookOverlay: input.tiktokHookOverlay || '',
     cta: input.cta || 'Calcule seu mapa astral gratuito',
     brand: input.brand || 'Toque de Despertar',
     durationSeconds: Math.max(15, Math.min(45, Number(input.durationSeconds || 30))),
@@ -55,21 +110,43 @@ const normalizeInput = (input: RenderInput): RenderInput => {
   };
 };
 
-export const renderVideo = async (jobId: string, input: RenderInput, publicBaseUrl: string) => {
+const cancellationCheck = (cancelSignal?: CancelSignal) => {
+  let cancelled = false;
+  cancelSignal?.(() => {cancelled = true;});
+  return () => {
+    if (cancelled) throw new Error('render_cancelled');
+  };
+};
+
+export const renderVideo = async (jobId: string, input: RenderInput, publicBaseUrl: string, cancelSignal?: CancelSignal) => {
+  await updateJob(jobId, {status: 'rendering', progress: 0.02});
+  const media = await prepareMediaUrls([
+    {url: input.audioUrl || '', kind: 'audio'},
+    {url: input.musicUrl || '', kind: 'audio'},
+  ], cancelSignal);
+  try {
+    await renderPreparedVideo(jobId, {...input, audioUrl: media.url(input.audioUrl || ''), musicUrl: media.url(input.musicUrl || '')}, publicBaseUrl, cancelSignal);
+  } finally {
+    await media.close();
+  }
+};
+
+const renderPreparedVideo = async (jobId: string, input: RenderInput, publicBaseUrl: string, cancelSignal?: CancelSignal) => {
+  const checkCancelled = cancellationCheck(cancelSignal);
+  checkCancelled();
   await ensureStorage();
   const normalizedInput = normalizeInput(input);
   await updateJob(jobId, {status: 'rendering', progress: 0.05});
 
-  const serveUrl = await bundle({
-    entryPoint: remotionEntry,
-    webpackOverride,
-  });
+  const serveUrl = await getServeUrl();
+  checkCancelled();
 
   const composition = await selectComposition({
     serveUrl,
     id: compositionId,
     inputProps: normalizedInput,
   });
+  checkCancelled();
 
   const outputLocation = path.join(mediaDir, `${jobId}.mp4`);
   const coverLocation = path.join(mediaDir, `${jobId}.jpg`);
@@ -80,6 +157,7 @@ export const renderVideo = async (jobId: string, input: RenderInput, publicBaseU
     inputProps: normalizedInput,
     output: coverLocation,
     frame: 45,
+    cancelSignal,
   });
 
   await renderMedia({
@@ -92,8 +170,10 @@ export const renderVideo = async (jobId: string, input: RenderInput, publicBaseU
     imageFormat: 'jpeg',
     jpegQuality: 88,
     concurrency: '50%',
+    cancelSignal,
     onProgress: ({progress}) => {
-      void updateJob(jobId, {progress: Math.max(0.05, Math.min(0.98, progress))});
+      void updateJob(jobId, {progress: Math.max(0.05, Math.min(0.98, progress))})
+        .catch(() => console.warn('TDDR could not persist video progress', jobId));
     },
   });
 
@@ -122,8 +202,8 @@ const normalizeSocialArtInput = (input: SocialArtInput): SocialArtInput => {
     ? input.slides
         .filter((slide) => slide && typeof slide.title === 'string' && typeof slide.body === 'string')
         .map((slide) => ({
-          title: String(slide.title).slice(0, 92),
-          body: String(slide.body).slice(0, 160),
+          title: String(slide.title).replace(/\s+/g, ' ').trim().slice(0, 220),
+          body: String(slide.body).replace(/\s+/g, ' ').trim().slice(0, 520),
           imageUrl: slide.imageUrl ? String(slide.imageUrl).slice(0, 900) : undefined,
         }))
         .slice(0, 10)
@@ -136,6 +216,9 @@ const normalizeSocialArtInput = (input: SocialArtInput): SocialArtInput => {
   const slides: SocialArtSlide[] = assetScope === 'covers'
     ? []
     : requestedSlides;
+  const element = ['fire', 'earth', 'air', 'water'].includes(String(input.element))
+    ? input.element as SocialArtElement
+    : undefined;
 
   return {
     postId: input.postId,
@@ -144,6 +227,7 @@ const normalizeSocialArtInput = (input: SocialArtInput): SocialArtInput => {
     subtitle: input.subtitle || '',
     badge: input.badge || 'Astrologia',
     brand: input.brand || 'Toque de Despertar',
+    element,
     assetScope,
     formats,
     template: input.template || 'editorial-cover-v1',
@@ -154,24 +238,42 @@ const normalizeSocialArtInput = (input: SocialArtInput): SocialArtInput => {
   };
 };
 
-export const renderSocialArt = async (jobId: string, input: SocialArtInput, publicBaseUrl: string): Promise<SocialArtResult> => {
+export const renderSocialArt = async (jobId: string, input: SocialArtInput, publicBaseUrl: string, cancelSignal?: CancelSignal): Promise<SocialArtResult> => {
+  const media = await prepareMediaUrls([
+    {url: input.baseImageUrl, kind: 'image'},
+    ...(input.slides || []).map((slide) => ({url: slide.imageUrl || '', kind: 'image' as const})),
+  ], cancelSignal);
+  try {
+    return await renderPreparedSocialArt(jobId, {
+      ...input,
+      baseImageUrl: media.url(input.baseImageUrl),
+      slides: input.slides?.map((slide) => ({...slide, imageUrl: slide.imageUrl ? media.url(slide.imageUrl) : undefined})),
+    }, publicBaseUrl, cancelSignal);
+  } finally {
+    await media.close();
+  }
+};
+
+const renderPreparedSocialArt = async (jobId: string, input: SocialArtInput, publicBaseUrl: string, cancelSignal?: CancelSignal): Promise<SocialArtResult> => {
+  const checkCancelled = cancellationCheck(cancelSignal);
+  checkCancelled();
   await ensureStorage();
   const normalizedInput = normalizeSocialArtInput(input);
-  const serveUrl = await bundle({
-    entryPoint: remotionEntry,
-    webpackOverride,
-  });
+  const serveUrl = await getServeUrl();
+  checkCancelled();
 
   const result: SocialArtResult = {
     template: normalizedInput.template || 'editorial-cover-v1',
   };
 
   for (const format of normalizedInput.formats || []) {
+    checkCancelled();
     const composition = await selectComposition({
       serveUrl,
       id: socialArtCompositionIds[format],
       inputProps: {...normalizedInput, format},
     });
+    checkCancelled();
     const extension = 'jpg';
     const outputLocation = path.join(mediaDir, `${jobId}-${format}.${extension}`);
     const imageFormat = 'jpeg';
@@ -184,6 +286,7 @@ export const renderSocialArt = async (jobId: string, input: SocialArtInput, publ
       frame: 0,
       imageFormat,
       jpegQuality: 90,
+      cancelSignal,
     });
 
     const base = publicBaseUrl.replace(/\/$/, '');
@@ -195,18 +298,18 @@ export const renderSocialArt = async (jobId: string, input: SocialArtInput, publ
     }
   }
 
-  if (normalizedInput.slides && normalizedInput.slides.length > 0) {
-    result.carouselUrls = [];
+  const slides = normalizedInput.slides || [];
+  if (slides.length > 0) {
     const base = publicBaseUrl.replace(/\/$/, '');
-
-    for (const [index, slide] of normalizedInput.slides.entries()) {
+    result.carouselUrls = await mapWithConcurrency(slides, carouselRenderConcurrency, async (slide, index) => {
+      checkCancelled();
       const outputLocation = path.join(mediaDir, `${jobId}-carousel-${index + 1}.jpg`);
       const slideInput: SocialArtInput & {format: 'portrait'} = {
         ...normalizedInput,
         format: 'portrait',
         layout: 'narrative',
         slideIndex: index,
-        slideCount: normalizedInput.slides.length,
+        slideCount: slides.length,
         baseImageUrl: slide.imageUrl || normalizedInput.baseImageUrl,
         title: slide.title,
         subtitle: slide.body,
@@ -216,6 +319,7 @@ export const renderSocialArt = async (jobId: string, input: SocialArtInput, publ
         id: socialArtCompositionIds.portrait,
         inputProps: slideInput,
       });
+      checkCancelled();
 
       await renderStill({
         composition,
@@ -225,9 +329,10 @@ export const renderSocialArt = async (jobId: string, input: SocialArtInput, publ
         frame: 0,
         imageFormat: 'jpeg',
         jpegQuality: 90,
+        cancelSignal,
       });
-      result.carouselUrls.push(`${base}/media/${jobId}-carousel-${index + 1}.jpg`);
-    }
+      return `${base}/media/${jobId}-carousel-${index + 1}.jpg`;
+    });
   }
 
   return result;

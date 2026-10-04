@@ -71,13 +71,14 @@ const truncateText = (value: string, maxLength: number) => {
 const SceneCard: React.FC<{
   scene: VideoScene;
   index: number;
+  sceneLength: number;
   active: boolean;
   template: string;
-}> = ({scene, index, active, template}) => {
+}> = ({scene, index, sceneLength, active, template}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const entrance = spring({
-    frame: frame - index * fps * 4,
+    frame: frame - index * sceneLength,
     fps,
     config: {
       damping: 18,
@@ -93,7 +94,6 @@ const SceneCard: React.FC<{
       style={{
         opacity: active ? 1 : 0,
         transform: `translateY(${interpolate(entrance, [0, 1], [80, 0])}px)`,
-        transition: 'opacity 180ms linear',
         position: 'absolute',
         inset: 0,
         display: 'flex',
@@ -214,10 +214,17 @@ export const AstroSocialVideo: React.FC<RenderInput> = (input) => {
           key={`${scene.title}-${index}`}
           scene={scene}
           index={index}
+          sceneLength={sceneLength}
           active={index === activeScene}
           template={template}
         />
       ))}
+
+      {input.tiktokHookOverlay && frame < fps * 3 ? (
+        <div style={{position: 'absolute', top: 150, left: 72, right: 72, padding: '24px 30px', background: 'rgba(7,7,7,0.88)', borderRadius: 18, color: '#f5d56f', fontFamily: 'Arial, Helvetica, sans-serif', fontSize: 48, fontWeight: 800, lineHeight: 1.15}}>
+          {truncateText(input.tiktokHookOverlay, 180)}
+        </div>
+      ) : null}
 
       <div
         style={{

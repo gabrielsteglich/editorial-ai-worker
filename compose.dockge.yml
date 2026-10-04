@@ -1,7 +1,7 @@
 services:
   tddr-video-worker:
     build:
-      context: https://github.com/gabrielsteglich/editorial-ai-worker.git#main
+      context: .
     image: tddr-video-worker:local
     container_name: tddr-video-worker
     restart: unless-stopped
@@ -9,10 +9,13 @@ services:
       - "4788:4788"
     environment:
       PORT: 4788
+      TDDR_VIDEO_HOST: "0.0.0.0"
       TDDR_VIDEO_PUBLIC_BASE_URL: "https://worker.vazin.com.br"
       TDDR_VIDEO_API_KEY: "troque-por-uma-chave-forte"
       TDDR_VIDEO_RENDER_TIMEOUT_MS: 600000
+      TDDR_VIDEO_MAX_CONCURRENT_RENDERS: 1
+      TDDR_VIDEO_ALLOWED_MEDIA_HOSTS: "toquededespertar.com.br,*.toquededespertar.com.br,theawakeningtouch.com,*.theawakeningtouch.com"
     volumes:
       - ./data:/app/data
-      - ./public:/app/public
+      - ./public/media:/app/public/media
     shm_size: "1gb"

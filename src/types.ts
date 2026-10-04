@@ -10,6 +10,7 @@ export type RenderInput = {
   postId?: number;
   title: string;
   caption?: string;
+  tiktokHookOverlay?: string;
   cta?: string;
   brand?: string;
   scenes: VideoScene[];
@@ -38,6 +39,7 @@ export type RenderJob = {
 };
 
 export type SocialArtFormat = 'square' | 'vertical' | 'portrait';
+export type SocialArtElement = 'fire' | 'earth' | 'air' | 'water';
 
 export type SocialArtSlide = {
   title: string;
@@ -52,6 +54,7 @@ export type SocialArtInput = {
   subtitle?: string;
   badge?: string;
   brand?: string;
+  element?: SocialArtElement;
   assetScope?: 'covers' | 'carousel' | 'all';
   formats?: SocialArtFormat[];
   template?: string;
