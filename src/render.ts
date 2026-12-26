@@ -157,6 +157,8 @@ const renderPreparedVideo = async (jobId: string, input: RenderInput, publicBase
     inputProps: normalizedInput,
     output: coverLocation,
     frame: 45,
+    imageFormat: 'jpeg',
+    jpegQuality: 90,
     cancelSignal,
   });
 

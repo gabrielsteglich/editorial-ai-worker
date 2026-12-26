@@ -39,7 +39,7 @@ npm test
 node --import tsx tests/render-smoke.mjs
 ```
 
-`npm test` verifica contratos e casos de segurança com dependências controladas. O smoke executa Chromium/FFmpeg de verdade, com bytes de mídia controlados, para gerar artes quadrada/vertical, dois slides de carrossel e um MP4 curto com áudio/música; remove os arquivos de teste ao terminar. Ele exige o navegador preparado e não substitui a homologação com WordPress em staging.
+`npm test` verifica contratos e casos de segurança com dependências controladas. O teste de renderização usa Chromium e FFmpeg para gerar artes quadrada e vertical, dois slides de carrossel e um MP4 de 15 segundos com faixas de áudio sintéticas. Ele verifica a assinatura JPEG da capa automática e das artes e remove os arquivos de teste ao terminar. Prepare o navegador antes de executar o teste e valide a integração com o WordPress em staging.
 
 Variáveis úteis:
 
@@ -201,6 +201,16 @@ Use `compose.dockge.yml` como base para criar um stack no Dockge. Antes de subir
 - Deixe o campo `Path` vazio na rota do Tunnel, para publicar todos os endpoints do worker.
 
 O stack usa volumes locais `./data` e `./public/media` para preservar jobs e arquivos gerados entre reinícios sem ocultar as fontes incluídas na imagem.
+
+## 1.0.3
+
+- A capa automática dos novos vídeos é gerada em JPEG com qualidade 90. O conteúdo passa a corresponder à extensão `.jpg` de `coverUrl` e ao tipo HTTP `image/jpeg`. As mídias existentes são preservadas.
+- O teste de renderização usa o mesmo fluxo dos vídeos do serviço e verifica a assinatura do arquivo de capa.
+
+## 1.0.2
+
+- O worker usa Remotion 4.0.551 e versões corrigidas das dependências indiretas. Valide o lockfile com `npm ci`, `npm audit --omit=dev`, `npm test`, `npm run build` e a renderização de teste antes de atualizar o serviço.
+- O diagnóstico autenticado em `/health` informa a versão 1.0.2. A atualização preserva o armazenamento de trabalhos e mídia.
 
 ## 1.0.1
 

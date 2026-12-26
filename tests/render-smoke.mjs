@@ -8,9 +8,9 @@ import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import {mock} from 'node:test';
 import {bundle} from '@remotion/bundler';
-import {renderMedia, renderStill, selectComposition} from '@remotion/renderer';
-import {renderSocialArt} from '../src/render.ts';
-import {prepareMediaUrls} from '../src/remote-media.ts';
+import {renderStill, selectComposition} from '@remotion/renderer';
+import {renderSocialArt, renderVideo} from '../src/render.ts';
+import {jobPath, readJob, writeJob} from '../src/storage.ts';
 import {mediaDir, remotionEntry} from '../src/paths.ts';
 
 const id = `test-smoke-${crypto.randomUUID()}`;
@@ -33,7 +33,12 @@ const get = mock.method(https, 'get', (url, options, callback) => {
   });
   return request;
 });
-let media;
+const assertJpeg = async (filename) => {
+  const bytes = await fs.readFile(path.join(mediaDir, filename));
+  assert.ok(bytes.length > 10000, filename);
+  assert.equal(bytes.subarray(0, 3).toString('hex'), 'ffd8ff', filename);
+  assert.equal(bytes.subarray(-2).toString('hex'), 'ffd9', filename);
+};
 try {
   const art = await renderSocialArt(id, {
     baseImageUrl: 'https://media.example.com/image.png', title: 'Lua Nova em Áries', subtitle: 'Intenção, ação e consciência',
@@ -41,19 +46,25 @@ try {
   }, 'https://worker.example.com');
   assert.equal(art.carouselUrls.length, 2);
   for (const suffix of ['square', 'vertical', 'carousel-1', 'carousel-2']) {
-    assert.ok((await fs.stat(path.join(mediaDir, `${id}-${suffix}.jpg`))).size > 10000);
+    await assertJpeg(`${id}-${suffix}.jpg`);
   }
-  media = await prepareMediaUrls([{url: 'https://media.example.com/voice.wav', kind: 'audio'}]);
   const serveUrl = await bundle({entryPoint: remotionEntry, webpackOverride: (config) => ({...config, resolve: {...config.resolve, extensionAlias: {'.js': ['.js', '.ts', '.tsx']}}})});
-  const input = {title: 'Céu e ação', tiktokHookOverlay: 'Você sente essas emoções?', durationSeconds: 15, audioUrl: media.url('https://media.example.com/voice.wav'), musicUrl: media.url('https://media.example.com/voice.wav'), scenes: [{title: 'Lua em Áries', body: 'Consciência e recomeços'}, {title: 'Aprofunde', body: 'Escuta e conexão'}]};
+  const input = {title: 'Céu e ação', tiktokHookOverlay: 'Você sente essas emoções?', durationSeconds: 15, scenes: [{title: 'Lua em Áries', body: 'Consciência e recomeços'}, {title: 'Aprofunde', body: 'Escuta e conexão'}]};
   const composition = await selectComposition({serveUrl, id: 'AstroSocialVideo', inputProps: input});
   await renderStill({serveUrl, composition, inputProps: input, frame: 0, output: path.join(mediaDir, `${id}-hook.jpg`), imageFormat: 'jpeg', scale: 0.5});
   await renderStill({serveUrl, composition, inputProps: input, frame: 100, output: path.join(mediaDir, `${id}-after-hook.jpg`), imageFormat: 'jpeg', scale: 0.5});
-  await renderMedia({serveUrl, composition: {...composition, durationInFrames: 120}, inputProps: input, codec: 'h264', outputLocation: path.join(mediaDir, `${id}.mp4`), concurrency: 2, scale: 0.25, crf: 28});
+  const video = {...input, audioUrl: 'https://media.example.com/voice.wav', musicUrl: 'https://media.example.com/music.wav'};
+  const now = new Date().toISOString();
+  await writeJob({id, input: video, status: 'queued', progress: 0, createdAt: now, updatedAt: now});
+  await renderVideo(id, video, 'https://worker.example.com');
+  const job = await readJob(id);
+  assert.equal(job.status, 'completed');
+  assert.equal(job.coverUrl, `https://worker.example.com/media/${id}.jpg`);
+  await assertJpeg(`${id}.jpg`);
   assert.ok((await fs.stat(path.join(mediaDir, `${id}.mp4`))).size > 10000);
-  console.log('Real render OK: square, vertical, two carousel slides, hook frames, MP4 with voice/music.');
+  console.log('Real render OK: square, vertical, two carousel slides, hook frames, MP4 with voice/music and JPEG video cover.');
 } finally {
-  await media?.close();
   get.mock.restore(); lookup.mock.restore();
-  for (const suffix of ['-square.jpg', '-vertical.jpg', '-carousel-1.jpg', '-carousel-2.jpg', '-hook.jpg', '-after-hook.jpg', '.mp4']) await fs.unlink(path.join(mediaDir, id + suffix)).catch(() => undefined);
+  await fs.rm(jobPath(id), {force: true});
+  for (const suffix of ['-square.jpg', '-vertical.jpg', '-carousel-1.jpg', '-carousel-2.jpg', '-hook.jpg', '-after-hook.jpg', '.jpg', '.mp4']) await fs.rm(path.join(mediaDir, id + suffix), {force: true});
 }

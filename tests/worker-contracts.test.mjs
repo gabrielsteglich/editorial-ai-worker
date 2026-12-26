@@ -5,6 +5,7 @@ import dns from 'node:dns/promises';
 import https from 'node:https';
 import {EventEmitter} from 'node:events';
 import vm from 'node:vm';
+import path from 'node:path';
 import ts from 'typescript';
 import {makeCancelSignal} from '@remotion/renderer';
 import {isPublicMediaAddress, isRemoteMediaUrl, resolveMediaAddress, prepareMediaUrls} from '../src/remote-media.ts';
@@ -104,6 +105,28 @@ test('timeout marca falha imediatamente, mas a fila aguarda o encerramento', asy
   await sleep(80);
   assert.equal(overlapped, false);
   assert.equal(jobs.get('first').status, 'failed');
+});
+
+test('a capa automática pede JPEG ao Remotion e mantém a URL .jpg', async () => {
+  const names = ['compositionId', 'normalizeInput', 'cancellationCheck', 'renderPreparedVideo'];
+  let cover;
+  let result;
+  const context = vm.createContext({
+    path, mediaDir: 'media',
+    ensureStorage: async () => {},
+    getServeUrl: async () => 'http://localhost',
+    selectComposition: async () => ({}),
+    renderStill: async (options) => {cover = options;},
+    renderMedia: async () => {},
+    readJob: async () => ({status: 'rendering'}),
+    updateJob: async (_, patch) => {result = patch;},
+  });
+  vm.runInContext(await extract('../src/render.ts', names) + '\nglobalThis.video = renderPreparedVideo;', context);
+  await context.video('test-cover', {title: 'Lua cheia'}, 'https://worker.example.com/');
+  assert.equal(cover.imageFormat, 'jpeg');
+  assert.equal(cover.jpegQuality, 90);
+  assert.equal(cover.output, path.join('media', 'test-cover.jpg'));
+  assert.equal(result.coverUrl, 'https://worker.example.com/media/test-cover.jpg');
 });
 
 test('carrossel aguarda os renders em andamento quando um slide falha', async () => {
